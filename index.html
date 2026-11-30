@@ -835,10 +835,13 @@
 
   /* ═══ R47: one compositor-only slide per page switch (replaces per-row spring stagger) ═══ */
   .screen.enter .rowwrap, .screen.enter .card { animation:none !important; }
-  .screen.enter > .topbar, .screen.enter > .metarow, .screen.enter > .searchwrap { animation:hdrIn .34s cubic-bezier(.2,.8,.2,1) both; }
-  .screen.enter > .rows { animation:bodyIn .42s cubic-bezier(.16,1,.3,1) both; will-change:transform; }
-  @keyframes hdrIn { from { opacity:0; transform:translateY(-6px); } to { opacity:1; transform:none; } }
-  @keyframes bodyIn { from { transform:translateY(22px); } to { transform:none; } }
+  .screen.enter > .topbar, .screen.enter > .metarow, .screen.enter > .searchwrap { animation:hdrIn .2s cubic-bezier(.2,.8,.2,1) both; }
+  .screen.enter > .rows { animation:bodyIn .26s cubic-bezier(.16,1,.3,1) both; will-change:transform; }
+  @keyframes hdrIn { from { opacity:.55; transform:translateY(-3px); } to { opacity:1; transform:none; } }
+  @keyframes bodyIn { from { transform:translateY(12px); } to { transform:none; } }
+  /* R48: active-tab pill and icon respond immediately */
+  .navbtn, .navbtn svg, .navbtn::before { transition-duration:.18s !important; }
+  .navbtn:active { transform:scale(.94); }
   /* grocery long-press rename */
   #grocery-content .g-row .title { -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
   #grocery-content .g-row { transition:transform .35s var(--spring), background .25s ease; }
@@ -849,7 +852,7 @@
     *, *::before, *::after { animation-duration:.01ms !important; transition-duration:.01ms !important; }
   }
 </style>
-<meta name="tn-build" content="R47">
+<meta name="tn-build" content="R48">
 <link rel="icon" type="image/png" href="logo.png">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
 </head>
@@ -1420,7 +1423,7 @@ function gotoPage(name) {
   if (name === 'home') renderHome()
   // R47: lists are already current (every change re-renders them). Re-rendering here rebuilt every row on the
   // same frame the transition started = stutter. Refresh quietly once the slide has finished instead.
-  clearTimeout(gotoPage._r); gotoPage._r = setTimeout(() => { try { renderList() } catch (e) {} }, 450)
+  clearTimeout(gotoPage._r); gotoPage._r = setTimeout(() => { try { renderList() } catch (e) {} }, 300)
 }
 function goHome() { gotoPage('home') }
 function openList(id) {
@@ -2991,6 +2994,15 @@ setInterval(localDueCheck,30000);
 setTimeout(purgeOldDone, 1500); setInterval(purgeOldDone, 5 * 60000);
 document.addEventListener('visibilitychange', function(){ if (!document.hidden) setTimeout(purgeOldDone, 600) });
 try { bindGroceryLongPress() } catch (e) {}
+/* R48: tabs switch the instant a finger lands (pointerdown), not on lift. Keyboard/VoiceOver activation
+   (click with detail 0) still works through the original handler. */
+try {
+  document.querySelectorAll('.bottomnav .navbtn').forEach(function (b) {
+    const fn = b.onclick; if (!fn) return
+    b.onclick = function (e) { if (e && e.detail === 0) fn.call(b, e) }
+    b.addEventListener('pointerdown', function (e) { if (e.button > 0) return; fn.call(b, e) })
+  })
+} catch (e) {}
 document.addEventListener('visibilitychange',function(){if(!document.hidden){try{reloadFromStorage()}catch(e){}localDueCheck();refreshPushStatus();try{ensurePushSub()}catch(e){}scheduleSync()}});window.addEventListener('online',function(){scheduleSync()});window.addEventListener('resize',function(){try{document.querySelectorAll('.rows').forEach(function(r){ if(r.scrollTop>r.scrollHeight-r.clientHeight) r.scrollTop=Math.max(0,r.scrollHeight-r.clientHeight) }) }catch(e){}});setInterval(function(){scheduleSync()},120000);try{ if(state.settings.pushEnabled && typeof Notification!=='undefined' && Notification.permission!=='granted'){ setTimeout(function(){toast('Enable Notifications to get reminders while the app is closed')},5000) } }catch(e){}
 pullCloud()
 try {

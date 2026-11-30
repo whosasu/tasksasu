@@ -1,5 +1,5 @@
 /* Tasks ASÜ — service worker: push notifications, deep links, offline shell */
-const CACHE = 'tasks-asu-v3'
+const CACHE = 'tasks-asu-v4'
 const SHELL = ['./']
 
 self.addEventListener('install', (e) => {
@@ -35,10 +35,12 @@ self.addEventListener('fetch', (e) => {
 
 self.addEventListener('push', (e) => {
   let d = {}
-  try { d = e.data.json() } catch (_) { d = { title: 'Reminder', body: e.data ? e.data.text() : '' } }
+  try { d = (e.data && e.data.json()) || {} } catch (_) { d = { title: 'Reminder', body: e.data ? e.data.text() : '' } }
   // hyper push: one remote push becomes N local notifications 2s apart (works app closed too)
   const hyper = (typeof d.hyper === 'number' && d.hyper > 1) ? Math.min(30, Math.floor(d.hyper)) : 1
-  const baseTag = d.tag || ('task-' + (d.itemId || 'x') + '-' + Date.now())
+  // R44: always unique tag. iOS shows a notification that REPLACES an existing tag silently
+  // (no banner, no sound), so a fixed per-task tag made repeat reminders invisible.
+  const baseTag = (d.tag || ('task-' + (d.itemId || 'x'))) + '-' + Date.now()
   const show = (k) => self.registration.showNotification(
     (hyper > 1 && k > 1) ? ((d.title || 'Reminder') + ' (' + k + '/' + hyper + ')') : (d.title || 'Reminder'),
     {

@@ -796,19 +796,47 @@
   /* ── motion: page enter + staggered rows (only on navigation, not on every re-render) ── */
   .screen.active { animation:pageIn .5s var(--glide); }
   @keyframes pageIn { from { opacity:0; transform:translateY(10px) scale(.985); } to { opacity:1; transform:none; } }
-  .screen.enter .rowwrap, .screen.enter .card { animation:itemIn .6s var(--spring) both; }
+  .screen.enter .rowwrap, .screen.enter .card { animation:itemIn .42s var(--spring) both; }
   .screen.enter .rowwrap:nth-child(2), .screen.enter .card:nth-child(2) { animation-delay:.03s }
   .screen.enter .rowwrap:nth-child(3), .screen.enter .card:nth-child(3) { animation-delay:.06s }
   .screen.enter .rowwrap:nth-child(4), .screen.enter .card:nth-child(4) { animation-delay:.09s }
   .screen.enter .rowwrap:nth-child(5), .screen.enter .card:nth-child(5) { animation-delay:.12s }
   .screen.enter .rowwrap:nth-child(6), .screen.enter .card:nth-child(6) { animation-delay:.15s }
   .screen.enter .rowwrap:nth-child(n+7), .screen.enter .card:nth-child(n+7) { animation-delay:.18s }
-  @keyframes itemIn { from { opacity:0; transform:translateY(14px) scale(.97); } to { opacity:1; transform:none; } }
+  @keyframes itemIn { from { transform:translateY(8px); } to { transform:none; } }
+
+  /* ═══ R46: performance + layout fixes ═══ */
+  html, body { height:var(--app-h, 100%); }
+  .app, #scene { bottom:auto; height:var(--app-h, 100%); }
+  /* screens stay rendered (hidden) so their glass layers never have to be rebuilt on a page switch:
+     that rebuild was the see-through flash. No opacity/transform on screens: WebKit drops backdrop blur under them. */
+  .screen { display:flex !important; visibility:hidden; pointer-events:none; animation:none !important; }
+  .screen.active { visibility:visible; pointer-events:auto; animation:none !important; }
+  .screen.enter .card { animation:none !important; }
+  /* scroll spacer: Safari ignores padding-bottom in scroll containers, so the last row could hide under the bar */
+  .rows, #home-content { padding-bottom:6px !important; }
+  .rows::after { content:''; display:block; height:calc(var(--nav-h) + var(--nav-gap) + 28px); pointer-events:none; }
+  #home-content::after { height:calc(var(--nav-h) + var(--nav-gap) + 90px); }
+  /* fewer live blurs: small controls use solid frosted tints instead of backdrop-filter */
+  .ibtn, .searchpill, .card, .segmented, .clearbtn, .newlist-float, .pull-hint, .sc-glass {
+    -webkit-backdrop-filter:none !important; backdrop-filter:none !important; }
+  .ibtn, .searchpill, .segmented, .clearbtn { background:rgba(255,255,255,.72); }
+  .dark .ibtn, .dark .searchpill, .dark .segmented, .dark .clearbtn { background:rgba(34,37,50,.82); }
+  .card[style*="var(--surface2)"] { background:rgba(255,255,255,.78) !important; }
+  .dark .card[style*="var(--surface2)"] { background:rgba(34,37,50,.86) !important; }
+  .newlist-float { background:rgba(255,255,255,.9); }
+  .dark .newlist-float { background:rgba(34,37,50,.92); }
+  .backdrop { -webkit-backdrop-filter:none; backdrop-filter:none; background:rgba(10,12,30,.36); }
+  .sc-grain { mix-blend-mode:normal; opacity:.035; }
+  #list-content, #todo-content, #grocery-content, #screen-settings .rows { background:rgba(255,255,255,.6); }
+  .dark #list-content, .dark #todo-content, .dark #grocery-content, .dark #screen-settings .rows { background:rgba(26,28,38,.6); }
+  .rows { contain:paint; }
+  .bottomnav { position:absolute; }   /* anchor to the full-height shell, not the short iOS viewport */
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration:.01ms !important; transition-duration:.01ms !important; }
   }
 </style>
-<meta name="tn-build" content="R45">
+<meta name="tn-build" content="R46">
 <link rel="icon" type="image/png" href="logo.png">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
 </head>
@@ -1545,7 +1573,7 @@ function renderHome() {
           ${open.slice(0,3).map(i => `
             <div class="cmini">
               <span class="box"></span>
-              <p>${gemoji(i.title)}${i.qty != null ? esc(i.qty + (i.unit ? ' ' + i.unit : '') + ' ') : ''}${esc(i.title)}</p>
+              <p>${list.kind === 'grocery' ? gemoji(i.title) : ''}${i.qty != null ? esc(i.qty + (i.unit ? ' ' + i.unit : '') + ' ') : ''}${esc(i.title)}</p>
             </div>`).join('')}
           ${open.length === 0 ? '<p class="allclear">All clear ✓</p>' : ''}
           ${doneN > 0 ? `<p class="ticked">+ ${doneN} ticked item${doneN > 1 ? 's' : ''}</p>` : ''}
@@ -1625,7 +1653,7 @@ function renderListView(list, contentId, clearId) {
         <div class="body" onclick="openItem('${i.id}')" role="button">
           <p class="title ${list.glow && !i.done ? 'hasdot' : ''}">${list.glow && !i.done ? `<span class="ttext">${esc(i.title)}</span><span class="sdot st-${statusOf(i)}" onclick="event.stopPropagation();cycleStatus('${i.id}')"></span>` : esc(i.title)}</p>
           ${i.note ? `<p class="note">${esc(i.note)}</p>` : ''}
-          ${(i.due || i.repeat || i.habit) ? `
+          ${(list.kind === 'todo' && (i.due || i.repeat || i.habit)) ? `
             <div><span class="pill">
               ${i.due ? CLOCK + ' ' + esc(dueText(i)) : ''}
               ${i.habit ? ' 🔄 Habit · ' + esc(habitLabel(i)) : (i.repeat ? REPEAT + ' · ' + esc(i.repeat) : '')}
@@ -1667,7 +1695,7 @@ function rowFor(id){
     for(const b of btns){
       if((b.getAttribute('onclick')||'').indexOf(s)>=0){
         const r=b.closest('.row')||b.closest('.g-row')||b
-        if(r.offsetParent!==null) return r
+        if(r.offsetParent!==null && r.closest && r.closest('.screen.active')) return r   // R46: screens stay rendered
         if(!fallback) fallback=r
       }
     }
@@ -1981,11 +2009,12 @@ function openItem(id) {
   const list = state.lists.find(l => l.id === i.listId)
   const isGroc = !!(list && list.kind === 'grocery')
   $('item-qty-row').style.display = isGroc ? 'flex' : 'none'
-  $('item-due-row').style.display = isGroc ? 'none' : 'flex'
-  $('item-repeat-row').style.display = isGroc ? 'none' : 'block'
-  $('item-habit-chip').style.display = isGroc ? 'none' : ''
+  const isTodo = !!(list && list.kind === 'todo')   // R46: deadlines only on To-do
+  $('item-due-row').style.display = isTodo ? 'flex' : 'none'
+  $('item-repeat-row').style.display = isTodo ? 'block' : 'none'
+  $('item-habit-chip').style.display = isTodo ? '' : 'none'
   $('item-habit-chip').classList.toggle('on', !!i.habit)
-  $('item-hyper-chip').style.display = isGroc ? 'none' : ''
+  $('item-hyper-chip').style.display = isTodo ? '' : 'none'
   $('item-hyper-chip').classList.toggle('on', !!i.hyper)
   $('item-status-row').style.display = list && list.glow ? 'block' : 'none'
   refreshStatusChips()
@@ -2060,7 +2089,7 @@ function saveItemSheet() {
   i.hyper = $('item-hyper-chip').classList.contains('on')
   touch(i)
   const gl = state.lists.find(l => l.id === i.listId)
-  if (gl && gl.kind === 'grocery') { i.due = ''; i.repeat = ''; i.habit = false }
+  if (!(gl && gl.kind === 'todo')) { i.due = ''; i.repeat = ''; i.habit = false; i.hyper = false }   // R46
   const q = $('item-qty').value.trim()
   i.qty = q === '' ? null : Number(q)
   i.unit = $('item-unit').value.trim()
@@ -2094,7 +2123,7 @@ function openComposer() {
   $('composer-repeat-wrap').style.display = 'none'
   $('composer-repeat-custom').style.display = 'none'
   buildComposerRepeatChips()
-  $('composer-timing-row').style.display = l && l.kind === 'grocery' ? 'none' : ''
+  $('composer-timing-row').style.display = l && l.kind === 'todo' ? '' : 'none'   // R46: deadlines live only on To-do
   openSheet('composer')
   setTimeout(() => $('composer-input').focus(), 250)
 }
@@ -2298,8 +2327,8 @@ function submitComposer() {
       raw = raw.replace(tagM[0], ' ')
     }
     const gl = state.lists.find(l => l.id === listId)
-    if (!(gl && gl.kind === 'grocery')) {
-      if (/[*⭐]/.test(raw)) { smartStar = true; raw = raw.replace(/[*⭐]/g, ' ') }
+    if (!(gl && gl.kind === 'grocery') && /[*⭐]/.test(raw)) { smartStar = true; raw = raw.replace(/[*⭐]/g, ' ') }
+    if (gl && gl.kind === 'todo') {   // R46: natural-language time only on To-do
       const relM = raw.match(/\b(?:om|in|etter)\s+((?:\d+\s*(?:min|minutt|minutter|mins?|minute|minutes|m|t|timer?|time|h|hr|hrs?|hour|hours|d|dag|dager|day|days|w|uke|uker|week|weeks)\b[\s,]*(?:og\s+)?)+)/i)
       let relMin = 0
       if (relM) {
@@ -2362,7 +2391,7 @@ function submitComposer() {
     .replace(/(\d+[.,]?\d*)\s*(kg|g|l|dl|ml)\b/gi, '')
     .trim() || raw
 
-  const isGroc = !!(targetList && targetList.kind === 'grocery')
+  const isGroc = !(targetList && targetList.kind === 'todo')   // R46: no due/repeat/habit/hyper outside To-do
   const item = {
     id:newId(), listId, title,
     note:'', done:false, star: !!smartStar,
@@ -2639,9 +2668,10 @@ async function pushCloud(){
     const rows=[]
     for(const i of state.items){
       try{
+        const list=state.lists.find(l=>String(l.id)===String(i.listId))
+        if(!list||list.kind!=='todo')continue   // R46: only To-do items notify
         const dueAt=parseDue(i.due),rep=repeatToMinutes(i.repeat)
         if(!dueAt&&!rep)continue
-        const list=state.lists.find(l=>String(l.id)===String(i.listId))
         rows.push({id:String(i.id),device_id:DEVICE_ID,title:i.title,list_name:list?list.name:'',due_at:dueAt,repeat_minutes:rep,done:!!i.done,updated_at:state.cloudTs})
       }catch(e2){}
     }
@@ -2776,6 +2806,7 @@ async function localDueCheck(){
     const nowT=Date.now();
     for(const i of state.items){
       if(i.done)continue;
+      { const tl=state.lists.find(x=>x.id===i.listId); if(!tl||tl.kind!=='todo')continue; }   // R46
       let dueT=null;
       if(i.due&&typeof parseDue==='function'){const p=parseDue(i.due);if(p)dueT=new Date(p).getTime()}
       const period=typeof repeatToMinutes==='function'?repeatToMinutes(i.repeat):null;
@@ -2812,6 +2843,18 @@ async function localDueCheck(){
 }
 
 /* ═══════════ boot ═══════════ */
+/* R46: iOS Home-Screen apps report a viewport that is short by the status-bar height, leaving a dead strip
+   at the bottom. In standalone mode, size the shell to the physical screen instead. */
+function fitShell(){
+  try{
+    const sa = navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches)
+    if(!sa){ document.documentElement.style.removeProperty('--app-h'); return }
+    const portrait = window.matchMedia ? matchMedia('(orientation: portrait)').matches : innerHeight >= innerWidth
+    const full = portrait ? Math.max(screen.height, screen.width) : Math.min(screen.height, screen.width)
+    document.documentElement.style.setProperty('--app-h', Math.max(full, innerHeight) + 'px')
+  }catch(e){}
+}
+fitShell(); window.addEventListener('resize', fitShell); window.addEventListener('orientationchange', function(){ setTimeout(fitShell, 300) })
 load()
 try{ if(repairItemIds()) save() }catch(e){}
 document.documentElement.classList.toggle('dark', state.theme === 'dark')

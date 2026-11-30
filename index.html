@@ -848,11 +848,24 @@
   #grocery-content .g-row.lp { transform:scale(.97); background:var(--glass-soft) !important; }
   .g-edit { width:100%; font:inherit; font-size:16px; color:var(--text); background:var(--glass-strong); border:1px solid var(--accent);
     border-radius:10px; padding:6px 10px; outline:none; box-shadow:0 0 0 3px var(--accent-soft); -webkit-user-select:text; user-select:text; }
+
+  /* ═══ R49: panel is a floating card ending above the tab bar; tighter header ═══ */
+  #list-content, #todo-content, #grocery-content, #screen-settings .rows {
+    flex:1 1 auto; margin:2px 12px calc(var(--nav-h) + var(--nav-gap) + 10px) !important;
+    border-radius:28px !important; border-bottom:1px solid var(--glass-edge) !important; }
+  #list-content::after, #todo-content::after, #grocery-content::after, #screen-settings .rows::after { height:10px; }
+  .topbar { padding:2px 18px 2px !important; min-height:44px; }
+  .topbar h1 { font-size:27px; }
+  #screen-list .topbar h1 { font-size:22px; }
+  .metarow { padding:2px 16px 8px; }
+  .searchwrap { padding:2px 16px 6px; }
+  .sect-label { margin:10px 4px 8px; }
+  .screen { padding-top:max(env(safe-area-inset-top), 10px); }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration:.01ms !important; transition-duration:.01ms !important; }
   }
 </style>
-<meta name="tn-build" content="R48">
+<meta name="tn-build" content="R49">
 <link rel="icon" type="image/png" href="logo.png">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
 </head>
@@ -1478,7 +1491,7 @@ function swipePage(dir) {
     if (!locked && Math.abs(dx) + Math.abs(dy) > 9) {
       locked = true
       if (Math.abs(dx) > Math.abs(dy)) mode = rowWrap ? 'row' : (state.page === 'home' ? 'page' : 'none')
-      else mode = pullBox ? 'pull' : 'none'
+      else mode = (pullBox && dy > 0) ? 'pull' : 'none'   // R49: upward swipe = native scroll
     }
     if (mode === 'row' && rowEl) {
       moved = true

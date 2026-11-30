@@ -832,11 +832,24 @@
   .dark #list-content, .dark #todo-content, .dark #grocery-content, .dark #screen-settings .rows { background:rgba(26,28,38,.6); }
   .rows { contain:paint; }
   .bottomnav { position:absolute; }   /* anchor to the full-height shell, not the short iOS viewport */
+
+  /* ═══ R47: one compositor-only slide per page switch (replaces per-row spring stagger) ═══ */
+  .screen.enter .rowwrap, .screen.enter .card { animation:none !important; }
+  .screen.enter > .topbar, .screen.enter > .metarow, .screen.enter > .searchwrap { animation:hdrIn .34s cubic-bezier(.2,.8,.2,1) both; }
+  .screen.enter > .rows { animation:bodyIn .42s cubic-bezier(.16,1,.3,1) both; will-change:transform; }
+  @keyframes hdrIn { from { opacity:0; transform:translateY(-6px); } to { opacity:1; transform:none; } }
+  @keyframes bodyIn { from { transform:translateY(22px); } to { transform:none; } }
+  /* grocery long-press rename */
+  #grocery-content .g-row .title { -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
+  #grocery-content .g-row { transition:transform .35s var(--spring), background .25s ease; }
+  #grocery-content .g-row.lp { transform:scale(.97); background:var(--glass-soft) !important; }
+  .g-edit { width:100%; font:inherit; font-size:16px; color:var(--text); background:var(--glass-strong); border:1px solid var(--accent);
+    border-radius:10px; padding:6px 10px; outline:none; box-shadow:0 0 0 3px var(--accent-soft); -webkit-user-select:text; user-select:text; }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration:.01ms !important; transition-duration:.01ms !important; }
   }
 </style>
-<meta name="tn-build" content="R46">
+<meta name="tn-build" content="R47">
 <link rel="icon" type="image/png" href="logo.png">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
 </head>
@@ -1405,7 +1418,9 @@ function gotoPage(name) {
   setNavActive(name)
   $('newlist-float').style.display = name === 'home' ? 'block' : 'none'
   if (name === 'home') renderHome()
-  renderList()
+  // R47: lists are already current (every change re-renders them). Re-rendering here rebuilt every row on the
+  // same frame the transition started = stutter. Refresh quietly once the slide has finished instead.
+  clearTimeout(gotoPage._r); gotoPage._r = setTimeout(() => { try { renderList() } catch (e) {} }, 450)
 }
 function goHome() { gotoPage('home') }
 function openList(id) {
@@ -1610,8 +1625,74 @@ function renderList() {
   const t = state.lists.find(l => l.kind === 'todo')
   if (t) renderListView(t, 'todo-content', 'todo-clear')
   const g = state.lists.find(l => l.kind === 'grocery')
-  if (g) renderListView(g, 'grocery-content', 'grocery-clear')
+  if (g && !_gEditing) renderListView(g, 'grocery-content', 'grocery-clear')   // R47: don't wipe an open rename
+  try { stampDone() } catch (e) {}
   syncBadge(); applyThemeClasses(); if (!bindSheetGestures._d) { bindSheetGestures._d = 1; bindSheetGestures() }
+}
+/* R47: grocery — press and hold an item's name to rename it inline. The emoji is computed from the name at
+   render time (gemoji), so a new name gets a matching new emoji; the aisle category is re-guessed too. */
+let _gEditing = null
+function startGroceryEdit(id, titleEl){
+  const i = findItem(id); if (!i || _gEditing) return null
+  _gEditing = String(id)
+  const text = (i.qty != null ? i.qty + (i.unit ? ' ' + i.unit : '') + ' ' : '') + i.title
+  titleEl.innerHTML = '<input class="g-edit" enterkeyhint="done" autocomplete="off" autocorrect="off" spellcheck="false">'
+  const inp = titleEl.querySelector('input'); inp.value = text
+  titleEl.onclick = e => e.stopPropagation()
+  let done = false
+  const finish = (commit) => {
+    if (done) return; done = true
+    const v = inp.value.replace(/\s+/g, ' ').trim()
+    _gEditing = null
+    if (commit && v && v !== text) {
+      i.title = v; i.qty = null; i.unit = ''
+      i.cat = guessCatFor(v.toLowerCase()) || null
+      touch(i); save()
+      toast('Renamed ✓')
+    }
+    renderList()
+  }
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); finish(true); try { inp.blur() } catch (er) {} } else if (e.key === 'Escape') { finish(false) } })
+  inp.addEventListener('blur', () => finish(true))
+  try { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length) } catch (e) {}
+  return inp
+}
+function bindGroceryLongPress(){
+  const root = $('grocery-content'); if (!root || root._lp) return; root._lp = 1
+  let timer = 0, sx = 0, sy = 0, row = null, fired = null
+  const clear = () => { clearTimeout(timer); timer = 0; if (row) row.classList.remove('lp'); row = null }
+  const start = (x, y, t) => {
+    clear(); fired = null
+    if (_gEditing || !t || !t.closest) return
+    const title = t.closest('.g-row .title'); if (!title) return
+    const wrap = title.closest('.rowwrap'); if (!wrap) return
+    row = title.closest('.g-row'); sx = x; sy = y
+    row.classList.add('lp')
+    timer = setTimeout(() => {
+      timer = 0; if (row) row.classList.remove('lp')
+      fired = startGroceryEdit(wrap.dataset.id, title)
+    }, 480)
+  }
+  const move = (x, y) => { if (timer && Math.abs(x - sx) + Math.abs(y - sy) > 8) clear() }
+  const stop = (e) => {
+    if (fired) {
+      // iOS only opens the keyboard for focus() inside a user gesture: re-focus on release
+      try { fired.focus() } catch (er) {}
+      if (e && e.cancelable) e.preventDefault()
+      const kill = ev => { ev.stopPropagation(); ev.preventDefault(); window.removeEventListener('click', kill, true) }
+      window.addEventListener('click', kill, true); setTimeout(() => window.removeEventListener('click', kill, true), 600)
+      fired = null
+    }
+    clear()
+  }
+  root.addEventListener('touchstart', e => start(e.touches[0].clientX, e.touches[0].clientY, e.target), { passive:true })
+  root.addEventListener('touchmove', e => move(e.touches[0].clientX, e.touches[0].clientY), { passive:true })
+  root.addEventListener('touchend', stop, { passive:false })
+  root.addEventListener('touchcancel', () => clear(), { passive:true })
+  root.addEventListener('mousedown', e => { if (e.button === 0) start(e.clientX, e.clientY, e.target) })
+  root.addEventListener('mousemove', e => move(e.clientX, e.clientY))
+  root.addEventListener('mouseup', stop)
+  root.addEventListener('contextmenu', e => { if (e.target.closest && e.target.closest('.g-row .title')) e.preventDefault() })
 }
 function swipeRemove(id) {
   const i = findItem(id); if (!i) return
@@ -1908,6 +1989,30 @@ function confetti(){
       setTimeout(()=>b.remove(),2100)
     }
   }catch(e){}
+}
+/* R47: completed To-do tasks remove themselves 24 h after completion (into Recently deleted, so undoable).
+   The completion time is stamped centrally on every render, so tap, swipe, sheet and sync all count. */
+const DONE_TTL = 24 * 3600 * 1000
+function stampDone(){
+  const now = Date.now()
+  for (const i of state.items) {
+    if (i.done && !i.doneAt) i.doneAt = now
+    else if (!i.done && i.doneAt) delete i.doneAt
+  }
+}
+function purgeOldDone(){
+  try{
+    stampDone()
+    const todo = state.lists.find(l => l.kind === 'todo'); if (!todo) return 0
+    const now = Date.now()
+    const old = state.items.filter(i => i.listId === todo.id && i.done && i.doneAt && now - i.doneAt >= DONE_TTL)
+    if (!old.length) return 0
+    old.forEach(toTrash)
+    const ids = new Set(old.map(i => String(i.id)))
+    state.items = state.items.filter(i => !ids.has(String(i.id)))
+    renderList(); try { renderHome() } catch (e) {}
+    return old.length
+  }catch(e){ return 0 }
 }
 function syncBadge(){
   try{
@@ -2883,6 +2988,9 @@ refreshPushStatus();
 document.addEventListener('touchend', askPushPermission, { once:true });
 localDueCheck();
 setInterval(localDueCheck,30000);
+setTimeout(purgeOldDone, 1500); setInterval(purgeOldDone, 5 * 60000);
+document.addEventListener('visibilitychange', function(){ if (!document.hidden) setTimeout(purgeOldDone, 600) });
+try { bindGroceryLongPress() } catch (e) {}
 document.addEventListener('visibilitychange',function(){if(!document.hidden){try{reloadFromStorage()}catch(e){}localDueCheck();refreshPushStatus();try{ensurePushSub()}catch(e){}scheduleSync()}});window.addEventListener('online',function(){scheduleSync()});window.addEventListener('resize',function(){try{document.querySelectorAll('.rows').forEach(function(r){ if(r.scrollTop>r.scrollHeight-r.clientHeight) r.scrollTop=Math.max(0,r.scrollHeight-r.clientHeight) }) }catch(e){}});setInterval(function(){scheduleSync()},120000);try{ if(state.settings.pushEnabled && typeof Notification!=='undefined' && Notification.permission!=='granted'){ setTimeout(function(){toast('Enable Notifications to get reminders while the app is closed')},5000) } }catch(e){}
 pullCloud()
 try {
